@@ -29,6 +29,9 @@ const TYPES = [['wc', 'Regrinding / Wire Cut'], ['new', 'New']];
 const tyOpts = v => TYPES.map(([k, n]) => `<option value="${k}" ${(v === 'new' ? 'new' : 'wc') === k ? 'selected' : ''}>${n}</option>`).join('');
 const tyShort = r => (r.ty === 'new' ? 'New' : 'Wire Cut');
 const FIELDS = [['w', 'Width'], ['l', 'Length'], ['t', 'Thickness']];
+/* ตัวเลือกสถานะการซ่อม — รายการ ST นิยามไว้ใน storage.js ซึ่งโหลดก่อนไฟล์นี้ */
+const stOpts = v => ST.map(([k, n]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${n}</option>`).join('');
+const stCls = v => (v === 'fixed' ? 'okc' : v === 'delay' || v === 'scrap' ? 'ngc' : '');
 const refImgs = s => ((SEED.sheets.find(x => x.name === s.name) || {}).imgs) || {}; // (บรรทัดนี้อ่านจาก data.js เท่านั้น) // รูปอ้างอิงมาจากไฟล์โค้ดเท่านั้น แก้ในเว็บไม่ได้
 const nk = s => FIELDS.filter(([k]) => s.fields[k]).map(f => f[0]);
 let specOpen = false;
@@ -157,13 +160,14 @@ function drawSaved() {
   const nbad = s.rows.filter(r => resBad(s, r)).length;
   $('#savedSum').textContent = `ข้อมูลที่บันทึกแล้ว (${s.rows.length} ชิ้น) – ดู/แก้/ลบ` + (nbad ? ` · ⚠ Result ไม่ตรงกับค่าที่วัด ${nbad} แถว` : '');
   $('#saved').innerHTML = (nbad ? `<div class="warn">⚠ มี ${nbad} แถวที่ Result ไม่ตรงกับค่าที่วัด (เช่น ตั้ง NG ไว้ทั้งที่ค่าอยู่ในสเปก) <button class="btn" id="btnFixRes">ซ่อม Result ให้ตรงกับค่าที่วัด (${nbad} แถว)</button></div>` : '')
-    + `<table id="tbl"><thead><tr><th>Date</th><th>Record by</th><th>Line</th><th>pcs</th><th>up/low</th><th>ประเภท</th><th>Width</th><th>Length</th><th>Thickness</th><th>Appearance</th><th>Result</th><th>Remark</th><th>รูป</th><th></th></tr></thead><tbody>
+    + `<table id="tbl"><thead><tr><th>Date</th><th>Record by</th><th>Line</th><th>pcs</th><th>up/low</th><th>ประเภท</th><th>Width</th><th>Length</th><th>Thickness</th><th>Appearance</th><th>Result</th><th>Status</th><th>Remark</th><th>รูป</th><th></th></tr></thead><tbody>
 ${s.rows.map((r, i) => `<tr data-i="${i}"><td>${inp('d', r)}</td><td>${inp('by', r)}</td><td>${inp('line', r)}</td><td>${inp('p', r)}</td>
 <td><select data-k="g"><option ${r.g === 'up' ? 'selected' : ''}>up</option><option ${r.g === 'low' ? 'selected' : ''}>low</option></select></td>
 <td><select data-k="ty">${tyOpts(r.ty)}</select></td>
 <td>${inp('w', r)}</td><td>${inp('l', r)}</td><td>${inp('t', r)}</td>
 <td><select data-k="ok">${['', 'OK', 'NG'].map(o => `<option ${r.ok === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
 <td><select data-k="res">${['', 'OK', 'NG'].map(o => `<option ${r.res === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
+<td>${Charts.isNG(r) ? `<select data-k="st" class="${stCls(r.st)}">${stOpts(r.st)}</select>` : '<span class="mu">–</span>'}</td>
 <td>${inp('rm', r)}</td><td>${thumb(r)}</td>
 <td><button class="x" data-del="${i}" title="ลบแถว">✕</button></td></tr>`).join('')}</tbody></table>`;
   flag();
@@ -239,7 +243,7 @@ function drawTable() {
   if (all_) head.push('<th>ซีต</th>');
   head.push('<th>Date</th>', '<th>Record by</th>', '<th>Line</th>', '<th>pcs</th>', '<th>up/low</th>', '<th>ประเภท</th>');
   cols.forEach(([, n]) => head.push(`<th>${n}</th>`));
-  head.push('<th>Appearance</th>', '<th>Result</th>', '<th>Remark</th>', '<th>รูป</th>', '<th></th>');
+  head.push('<th>Appearance</th>', '<th>Result</th>', '<th>Status</th>', '<th>Remark</th>', '<th>รูป</th>', '<th></th>');
   const span = head.length;
 
   let lastD = null;
@@ -257,6 +261,7 @@ function drawTable() {
 ${cols.map(([k]) => `<td>${tin(k, r, (Charts.isOutlier(s, r, k) ? 'out ' : '') + (oos(s, r, k) ? 'oos' : ''))}</td>`).join('')}
 <td><select class="te ${r.ok === 'NG' ? 'ngc' : r.ok === 'OK' ? 'okc' : ''}" data-k="ok">${['', 'OK', 'NG'].map(o => `<option ${r.ok === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
 <td><select class="te ${r.res === 'NG' ? 'ngc' : r.res === 'OK' ? 'okc' : ''}" data-k="res">${['', 'OK', 'NG'].map(o => `<option ${r.res === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
+<td>${Charts.isNG(r) ? `<select class="te ${stCls(r.st)}" data-k="st">${stOpts(r.st)}</select>` : '<span class="mu">–</span>'}</td>
 <td>${tin('rm', r)}</td><td>${thumb(r)}</td><td><button class="x" data-tdel="${n}" title="ลบแถว">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${span}" class="empty">ไม่มีข้อมูลตามตัวกรอง</td></tr>`;
 
@@ -377,6 +382,8 @@ document.addEventListener('change', e => {
     save(); tr.classList.toggle('ngrow', Charts.isNG(r));
     ['w', 'l', 't'].forEach(c => { const el = tr.querySelector(`[data-k="${c}"]`); if (!el) return; el.classList.toggle('out', Charts.isOutlier(x.s, r, c)); el.classList.toggle('oos', oos(x.s, r, c)); });
     ['ok', 'res'].forEach(c => { const el = tr.querySelector(`[data-k="${c}"]`); if (!el) return; el.classList.toggle('ngc', r[c] === 'NG'); el.classList.toggle('okc', r[c] === 'OK'); });
+    if (k === 'st') t.className = `te ${stCls(r.st)}`;          // เปลี่ยนสีตามสถานะทันที
+    if (k === 'ok' || k === 'res') drawTable();                 // แถวเพิ่งกลาย NG/เลิก NG → ช่อง Status ต้องโผล่/หาย
     return;
   }
   if (t.classList.contains('tf')) { tf[t.dataset.t] = t.type === 'checkbox' ? t.checked : t.value; drawTable(); return; }
@@ -393,6 +400,8 @@ document.addEventListener('change', e => {
     if (k === 'res' && r.res === 'NG' && hasSpec(s, r, FIELDS.map(f => f[0])) && !oosAnyRow(s, r)) { r.res = old; alert(NG_BLOCK); drawSaved(); return; }
     if ((k === 'p' || k === 'd') && dupOf(s, r)) { const o = dupOf(s, r); r[k] = old; alert(`ชิ้นที่ ${o.p} ของ ${o.g} วันที่ ${o.d} มีอยู่แล้ว – เลขชิ้นซ้ำกันภายใน up หรือ low เดียวกันไม่ได้`); drawSaved(); return; }
     save(); flag(); drawSum(); Charts.render(s, $('#charts')); if (k === 'd') drawEntry();
+    if (k === 'ok' || k === 'res') drawSaved();                // แถวเพิ่งกลาย NG/เลิก NG → ช่อง Status ต้องโผล่/หาย
+    if (k === 'st') t.className = stCls(r.st);                 // เปลี่ยนสีตามสถานะทันที
   }
   else if (t.closest('#charts') && t.dataset.g && t.type === 'number') {
     const ins = [...t.closest('.lm').querySelectorAll('input')].map(x => (x.value === '' ? '' : +x.value));
