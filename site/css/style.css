@@ -238,3 +238,7 @@ input.dupc{background:rgba(239,68,68,.30)!important;color:var(--ng)!important;fo
 #daybox .dbb{padding:12px 16px;overflow:auto}
 #daybox .dbsum{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin-bottom:10px;color:var(--mu)}
 #daybox .ngtbl tr.ngrow td{background:color-mix(in srgb,var(--ng) 8%,transparent)}
+
+/* สถานะการซ่อมของหัวเชื่อมที่ NG */
+td .mu{color:var(--mu);opacity:.7}
+select.okc{color:var(--ok);font-weight:700}
