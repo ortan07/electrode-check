@@ -42,6 +42,8 @@ if (!DRY && MODE === 'push' && !env('LINE_TO')) die('LINE_MODE=push ต้อง
 /* ---------- ตรรกะเดียวกับในหน้าเว็บ (app.js / charts.js) ---------- */
 const noLine = s => /AS186|AS187/.test(s.name || '');
 const lineOf = s => (s.lineOv || '').trim() || ((s.name || '').match(/AS\d+/) || [s.name])[0];
+/* ตัดเลข Drawing ท้ายชื่อซีตออก เช่น "AS186 , AS187 , AS219 -204_205" → "AS186 , AS187 , AS219" */
+const shortName = n => String(n || '').replace(/\s*-\s*\d+_\d+\s*$/, '').trim();
 const isNG = r => r.ok === 'NG' || r.res === 'NG';
 const isNum = v => typeof v === 'number' && isFinite(v);
 const rty = r => (r.ty === 'new' ? 'new' : 'wc');
@@ -166,7 +168,7 @@ function summarize(data, Y, M, models = {}) {
     g.pcs = [...g.rows].sort((a, b) => (+a.p || 0) - (+b.p || 0)).map(r => `${r.p}${r.g === 'up' ? '↑' : '↓'}`);
     g.days = [...new Set(g.rows.map(r => { const p = dmy(r.d); return p ? `${p.d}/${p.m}` : null; }).filter(Boolean))];
     g.modelText = modelText(models[g.sheet], g);
-    const raw = g.line || g.model || g.sheet;                                  // ชื่อซีตบางอันยาวมาก ตัดให้พอดีหัวการ์ด
+    const raw = g.line || g.model || shortName(g.sheet);                                  // ชื่อซีตบางอันยาวมาก ตัดให้พอดีหัวการ์ด
     g.label = raw.length > 22 ? `${raw.slice(0, 21)}…` : raw;
   }
 
@@ -216,7 +218,7 @@ function groupBlock(g, { dates = true, devs = true } = {}) {
   if (g.app) dimTexts.push(item(`Appearance : ${g.app} ชิ้น`));
 
   const out = [
-    txt(g.line ? `Line ${g.line}` : (g.model || g.sheet), { size: 'md', weight: 'bold', color: C.ink }),
+    txt(g.line ? `Line ${g.line}` : (g.model || shortName(g.sheet)), { size: 'md', weight: 'bold', color: C.ink }),
     txt(`Model ${g.modelText}`, { size: 'xs', color: C.mute, margin: 'xs' }),
     txt(`ตรวจทั้งหมด ${g.total} ชิ้น`, { size: 'sm', color: C.ink, margin: 'md' }),
     txt(`พบ NG ${g.rows.length} ชิ้น — upper ${g.up} ชิ้น · lower ${g.low} ชิ้น`,
