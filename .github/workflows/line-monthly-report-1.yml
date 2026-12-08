@@ -1,0 +1,53 @@
+name: LINE monthly NG report
+
+on:
+  schedule:
+    # 01:17 UTC ของวันที่ 1 = 08:17 น. เวลาไทย → สรุปของ "เดือนก่อนหน้า" ที่ข้อมูลครบแล้ว
+    # (เลี่ยงนาทีที่ 0 เพราะคิวงานของ GitHub แน่นตอนต้นชั่วโมง อาจดีเลย์)
+    # รอบตั้งเวลาจะไม่ส่ง mode มา สคริปต์จึงใช้ค่าเริ่มต้น = broadcast
+    - cron: '17 1 1 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'เดือนที่จะสรุป (YYYY-MM) — เว้นว่าง = เดือนก่อนหน้า'
+        required: false
+        type: string
+      mode:
+        description: 'ปลายทาง'
+        required: false
+        type: choice
+        default: broadcast
+        options:
+          - broadcast   # ทุกคนที่แอดบอท
+          - push        # เจาะคนเดียวตาม LINE_TO — ใช้ตอนเทส ไม่รบกวนคนอื่น
+      dry_run:
+        description: 'ลองดูข้อความก่อน ไม่ส่งเข้า LINE'
+        required: false
+        type: boolean
+        default: false
+
+# ไม่ต้องแก้ไฟล์ในรีโป แค่อ่าน
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: ส่งสรุป NG ประจำเดือนเข้า LINE
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          # ใช้เฉพาะเวลาเลือก mode = push ถ้าใช้ broadcast ตลอด ไม่ต้องตั้ง secret ตัวนี้เลย
+          LINE_TO: ${{ secrets.LINE_TO }}
+          LINE_MODE: ${{ inputs.mode }}
+          REPORT_MONTH: ${{ inputs.month }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: node scripts/line-monthly-report.mjs
