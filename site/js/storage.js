@@ -1,4 +1,12 @@
 /* เก็บ/โหลดข้อมูล (localStorage) + Export / Import Excel */
+/* ---------- สถานะการซ่อมของหัวเชื่อมที่ NG ----------
+   ค่าว่าง = ยังไม่ส่ง (ค่าเริ่มต้น) — ตั้งใจให้ของที่ลืมส่งยังโผล่ในรายงาน ไม่ใช่หายไปเฉย ๆ
+   เหตุผลตอน Delay ให้เขียนในช่อง Remark
+   นิยามไว้ในไฟล์นี้เพราะ storage.js ถูกโหลดก่อน app.js (index.html) */
+const ST = [['', 'ยังไม่ส่ง'], ['sent', 'ส่งซ่อมแล้ว'], ['fixed', 'ซ่อมเสร็จแล้ว'], ['delay', 'Delay'], ['scrap', 'ทิ้ง (ซ่อมไม่ได้)']];
+const stName = v => (ST.find(([k]) => k === (v || '')) || ['', ''])[1];
+const stCode = n => (ST.find(([, x]) => x === String(n ?? '').trim()) || [''])[0];
+const rowNG = r => r.ok === 'NG' || r.res === 'NG';
 const Store = {
   KEY: 'electrode_v2',
   CFG: Object.assign({ url: '', key: '', bucket: 'ng-photos' }, window.APP_CONFIG || {}),   // ← ค่าจริงมาจาก js/config.js (ไม่ขึ้น git) ดูตัวอย่างที่ js/config.example.js
@@ -102,7 +110,7 @@ const Store = {
       put(3, 1, 'Line :'); put(3, 2, (s.rows.length && s.rows[s.rows.length - 1].line) || ''); put(3, 5, 'Model :'); put(3, 6, s.model);
       put(5, 0, 'Drawing upper'); put(5, 6, 'Drawing lower');
       ['Date', 'Record by', 'pcs', 'up/low'].forEach((h, i) => put(13, i, h));
-      put(13, 4, 'Wire Cut'); put(13, 7, 'new'); put(13, 10, 'Appearance (OK,NG)'); put(13, 11, 'result'); put(13, 12, 'Remark'); put(13, 13, 'Line');
+      put(13, 4, 'Wire Cut'); put(13, 7, 'new'); put(13, 10, 'Appearance (OK,NG)'); put(13, 11, 'result'); put(13, 12, 'Remark'); put(13, 13, 'Line'); put(13, 14, 'Status');
       ['Width', 'length', 'Thickness', 'Width', 'length', 'Thickness'].forEach((h, i) => put(14, 4 + i, h));
       put(14, 17, 'Upper'); put(14, 18, 'Lower');
       let pd = null, pb = null;
@@ -115,6 +123,7 @@ const Store = {
         ['w', 'l', 't'].forEach((k, j) => { if (r[k] != null && r[k] !== '') put(row, (isNew ? 7 : 4) + j, r[k]); });
         if (!isNew) ['nw', 'nl', 'nt'].forEach((k, j) => { if (r[k] != null && r[k] !== '') put(row, 7 + j, r[k]); });
         put(row, 10, r.ok); put(row, 11, r.res); put(row, 12, r.rm); put(row, 13, r.line);
+        if (rowNG(r)) put(row, 14, stName(r.st));
         const L = s.lim && s.lim[isNew ? r.g + '_new' : r.g] && s.lim[isNew ? r.g + '_new' : r.g].l;
         if (L && L[0] !== '' && L[1] !== '') { put(row, 17, L[1]); put(row, 18, L[0]); }
       });
@@ -141,7 +150,8 @@ const Store = {
               const onlyNew = [r[4], r[5], r[6]].every(v => n(v) === null) && [r[7], r[8], r[9]].some(v => n(v) !== null);
               rows.push({ d, by: b, p: r[2], g, ty: onlyNew ? 'new' : 'wc', w: n(onlyNew ? r[7] : r[4]), l: n(onlyNew ? r[8] : r[5]), t: n(onlyNew ? r[9] : r[6]),
                 nw: onlyNew ? null : n(r[7]), nl: onlyNew ? null : n(r[8]), nt: onlyNew ? null : n(r[9]),
-                ok: String(r[10] || '').trim().toUpperCase(), res: String(r[11] || '').trim().toUpperCase(), rm: n(r[12]), line: String(r[13] ?? '').trim() });
+                ok: String(r[10] || '').trim().toUpperCase(), res: String(r[11] || '').trim().toUpperCase(), rm: n(r[12]), line: String(r[13] ?? '').trim(),
+                st: stCode(r[14]) });
               if (typeof r[17] === 'number' && typeof r[18] === 'number') { const lk = onlyNew ? g + '_new' : g; (lim[lk] = lim[lk] || {}).l = [r[18], r[17], true]; }
             }
             const prev = old.sheets.find(s => s.name === name);
