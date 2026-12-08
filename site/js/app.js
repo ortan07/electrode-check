@@ -3,7 +3,7 @@
 document.head.insertAdjacentHTML('beforeend', '<style>#view .sum{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}#view .st{min-width:92px;padding:6px 12px;border:1px solid var(--grid,#334155);border-radius:10px;text-align:center}#view .st .sl{font-size:11px;color:var(--mu,#94a3b8)}#view .st .sv{font-size:20px;font-weight:700;line-height:1.3}#view .st .ss{font-size:11px;color:var(--mu,#94a3b8)}#view .st.bad{border-color:#f87171}#view .st.bad .sv{color:#f87171}#view .st.good .sv{color:#4ade80}#vtbl td.no{color:var(--mu,#94a3b8);text-align:center;width:48px}#vtbl input.te,#vtbl select.te,#draft input.dr{box-sizing:border-box;background:transparent;color:inherit;font:inherit;border:1px solid transparent;border-radius:6px;padding:3px 5px}#vtbl input.te{width:100%;min-width:60px}#vtbl input.te[data-k=d]{min-width:95px}#vtbl input.te[data-k=by],#vtbl input.te[data-k=line]{min-width:80px}#vtbl input.te[data-k=rm],#draft input.dr{min-width:160px}#vtbl input.te[type=number]{min-width:70px}#vtbl .te:hover,#vtbl .te:focus,#draft input.dr{border-color:var(--grid,#334155)}#vtbl .te:focus,#draft input.dr:focus{outline:1px solid var(--ac,#60a5fa)}#vtbl .te.out{background:rgba(250,204,21,.25)}#vtbl .te.ngc{color:#f87171;font-weight:700}#vtbl select.te option,#draft select.dt option,#draft select.ds option,#tbl select option{background-color:var(--card);color:var(--tx)}#draft select.dt{background:transparent;color:inherit;font:inherit;border:1px solid var(--grid,#334155);border-radius:6px;padding:4px}#draft input.de.oos,#tbl input.oos,#vtbl input.te.oos{background:rgba(239,68,68,.30)!important;color:#f87171!important;font-weight:700;border-color:#f87171!important}.specbox{margin:10px 0}.specbox summary{cursor:pointer;font-weight:600}.spect{border-collapse:collapse;margin-top:6px}.spect th,.spect td{padding:3px 6px;text-align:center}.spect input.sp{width:78px;box-sizing:border-box;background:transparent;color:inherit;font:inherit;border:1px solid var(--grid,#334155);border-radius:6px;padding:3px 5px}.spect input.sp:disabled{opacity:.55}</style>');
 let st = Store.load(), cur = 0;
 st.by = st.by || ''; st.date = st.date || ''; st.line = st.line || '';
-let mode = 'entry', tvRows = [], bulkLine = '', tsel = new Set();
+let mode = 'entry', tvRows = [], bulkLine = '', bulkSt = 'fixed', tsel = new Set();
 const noLine = x => /AS186|AS187/.test(x.name); // ซีต AS186/AS187 ไม่มี Line
 const lineOf = x => (x.lineOv || '').trim() || (x.name.match(/AS\d+/) || [x.name])[0]; // Line = เลข AS จากชื่อซีต (กรอกทับเองได้ถ้าต้องการ)
 const tf = { scope: 'sheet', d: '', by: '', line: '', g: '', ty: '', ng: false, rev: true };
@@ -277,6 +277,7 @@ ${sel('d', 'วันที่', u('d'))}${sel('by', 'ผู้บันทึ�
 <label class="ck"><input type="checkbox" class="tf" data-t="rev" ${tf.rev ? 'checked' : ''}> ล่าสุดก่อน</label>
 <button class="btn" id="btnTblXlsx">Export ตารางนี้ (Excel)</button>
 <button class="btn danger" id="btnTDel" ${selN ? '' : 'disabled'}>🗑 ลบที่เลือก (${selN})</button>
+<label>ตั้งสถานะ<select id="bulkSt">${ST.map(([k, n]) => `<option value="${k}" ${bulkSt === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn" id="btnBulkSt" ${selN ? '' : 'disabled'} title="ตั้งสถานะให้แถวที่ติ๊กเลือกไว้ (เฉพาะแถวที่เป็น NG)">ตั้งสถานะที่เลือก (${selN})</button>
 <label>ใส่ Line ให้แถวที่ว่าง<input id="bulkLine" value="${esc(bulkLine)}" placeholder="เช่น Line 3"></label><button class="btn" id="btnBulkLine" title="ใส่ให้เฉพาะแถวที่ Line ว่าง · ซีต AS186/187 ข้ามให้อัตโนมัติ">ใส่ Line</button></div>
 <div class="todaybar">
 <span class="pill">แสดง <b>${f.length}</b> จาก <b>${all.length}</b> แถว</span>
@@ -303,6 +304,14 @@ document.addEventListener('click', e => {
   if (!s) return;
   if (t.dataset.mode) { mode = t.dataset.mode; drawModes(); drawSheet(); return; }
   if (t.id === 'btnTblXlsx') { exportView(); return; }
+  if (t.id === 'btnBulkSt') {
+    const pick = tvRows.filter(x => tsel.has(x.r) && Charts.isNG(x.r));   // แถว OK ไม่มีของต้องซ่อม จึงข้าม
+    const skipped = tvRows.filter(x => tsel.has(x.r)).length - pick.length;
+    if (!pick.length) { alert('แถวที่เลือกไม่มีแถวไหนเป็น NG เลย'); return; }
+    const name = (ST.find(([k]) => k === bulkSt) || ['', ''])[1];
+    if (!confirm(`ตั้งสถานะเป็น "${name}" ให้ ${pick.length} แถว` + (skipped ? `\n(ข้ามแถวที่ไม่ใช่ NG อีก ${skipped} แถว)` : '') + '\n\nแก้ทีหลังรายแถวได้')) return;
+    pick.forEach(x => (x.r.st = bulkSt)); save(); drawTable(); drawSaved(); return;
+  }
   if (t.id === 'btnBulkLine') {
     const v = bulkLine.trim(); if (!v) { alert('พิมพ์ชื่อ Line ก่อน (เช่น Line 3)'); return; }
     const all = tf.scope === 'all', rows = (all ? st.sheets : [s]).filter(x => !noLine(x)).flatMap(x => x.rows.filter(r => !r.line));
@@ -373,7 +382,9 @@ document.addEventListener('change', e => {
   if (t.classList.contains('tsel')) {
     const tr = t.closest('tr'), x = tvRows[+tr.dataset.ti]; if (!x) return;
     t.checked ? tsel.add(x.r) : tsel.delete(x.r); tr.classList.toggle('selrow', t.checked);
-    const n = tvRows.filter(y => tsel.has(y.r)).length, b = $('#btnTDel'); b.disabled = !n; b.textContent = `🗑 ลบที่เลือก (${n})`; $('#tAll').checked = n === tvRows.length; return;
+    const n = tvRows.filter(y => tsel.has(y.r)).length, b = $('#btnTDel'); b.disabled = !n; b.textContent = `🗑 ลบที่เลือก (${n})`;
+    const b2 = $('#btnBulkSt'); if (b2) { b2.disabled = !n; b2.textContent = `ตั้งสถานะที่เลือก (${n})`; }
+    $('#tAll').checked = n === tvRows.length; return;
   }
   if (t.classList.contains('te')) {
     const tr = t.closest('tr'), x = tvRows[+tr.dataset.ti]; if (!x) return;
@@ -388,6 +399,7 @@ document.addEventListener('change', e => {
     if (k === 'ok' || k === 'res') drawTable();                 // แถวเพิ่งกลาย NG/เลิก NG → ช่อง Status ต้องโผล่/หาย
     return;
   }
+  if (t.id === 'bulkSt') { bulkSt = t.value; return; }
   if (t.classList.contains('tf')) { tf[t.dataset.t] = t.type === 'checkbox' ? t.checked : t.value; drawTable(); return; }
   if (t.id === 'eDate') { st.date = t.value; save(); drawEntry(); }
   else if (t.dataset.f) {
