@@ -15,6 +15,7 @@
  *   DRY_RUN=1                   (ไม่ใส่ก็ได้) พิมพ์ JSON ออกจอ ไม่ส่งเข้า LINE
  *   DATA_FILE                   (ไม่ใส่ก็ได้) อ่าน data จากไฟล์ JSON แทน Supabase (ใช้ตอนเทส)
  *   SEED_FILE                   (ไม่ใส่ก็ได้) พาธ data.js — ปกติหาเองจากที่ตั้งของสคริปต์
+ *   SITE_URL                    (ไม่ใส่ก็ได้) ลิงก์ปุ่ม "เปิดเว็บดูรายละเอียด"
  */
 
 import { readFile } from 'node:fs/promises';
@@ -190,199 +191,82 @@ function tallyStatus(rows) {
   }).filter(x => x.n > 0);
 }
 
-const statusLines = (st, max = 3) => st.map(x => {
-  const why = x.why.length ? ` — ${x.why.slice(0, max).join(', ')}${x.why.length > max ? ' …' : ''}` : '';
-  return `${x.label} : ${x.n} ชิ้น${why}`;
-}).join('\n');
-
-/* ---------- ชิ้นส่วน Flex ---------- */
-/* การ์ดใบเดียวยาว ๆ ไม่ใช้ carousel เพราะ LINE บน PC ปัดแนวนอนไม่ได้
-   เลื่อนแนวตั้งในห้องแชทใช้ได้เหมือนกันทั้งมือถือและคอม */
+/* ---------- ชิ้นส่วน Flex ----------
+   การ์ดเดียว เอาแค่ยอดต่อไลน์: ตรวจ / OK / NG
+   รายละเอียด (มิติที่หลุด, ค่าที่วัดได้, สถานะรายชิ้น) ยังคำนวณไว้ครบใน summarize()
+   แต่ไม่เอามาใส่ข้อความ ให้กดปุ่มเข้าเว็บดูแทน */
+const SITE = env('SITE_URL') || 'https://ortan07.github.io/electrode-check/site/';
 const txt = (text, o = {}) => ({ type: 'text', text: String(text), wrap: true, ...o });
 const sep = (margin = 'lg') => ({ type: 'separator', margin, color: C.line });
-
-/* ค่าวัด/สเปก: ใช้ 2 ตำแหน่ง แต่ถ้าหลักพันตำแหน่งมีค่าก็โชว์ให้ครบ ไม่ปัดจนข้อมูลหาย */
-const f = v => { const s3 = v.toFixed(3); return s3.endsWith('0') ? v.toFixed(2) : s3; };
-
-/* สองบรรทัดใต้ชื่อมิติ: ช่วงสเปกเทียบค่าที่วัดได้ และหลุดไปมากสุดเท่าไหร่ */
-function devLines(d) {
-  const out = [];
-  const range = [];
-  if (d.spec) range.push(`สเปก ${f(d.spec[0])}–${f(d.spec[1])}`);
-  range.push(`วัดได้ ${f(d.min)}–${f(d.max)}`);
-  out.push(range.join(' · '));
-
-  const CAP = 3;                                   // เรียงจากแย่สุด ถ้าเยอะก็ตัดท้าย
-  const list = (label, arr) => {
-    if (!arr.length) return null;
-    const head = arr.slice(0, CAP).map(v => v.toFixed(3)).join(' / ');
-    return `${label} ${arr.length} ชิ้น · ห่าง ${head}${arr.length > CAP ? ` …อีก ${arr.length - CAP}` : ''}`;
-  };
-  for (const l of [list('ต่ำกว่า LSL', d.under), list('เกิน USL', d.over)]) if (l) out.push(l);
-  return out;
-}
-
-/* รายการมิติทั้งก้อนรวมเป็น text เดียว (Flex ขึ้นบรรทัดใหม่ด้วย \n ได้เมื่อ wrap: true)
-   ประหยัด JSON กว่าทำเป็นกล่องซ้อนกันหลายชั้นมาก จึงไม่ต้องตัดข้อมูลทิ้งเพื่อหนีลิมิต */
-function groupBlock(g, { dates = true, devs = true } = {}) {
-  /* หนึ่งมิติ = text หนึ่งก้อน จะได้มีช่องไฟคั่นระหว่างมิติ (ถ้ายัดรวมก้อนเดียวมันติดกันจนอ่านยาก)
-     ส่วนบรรทัดย่อยในมิติเดียวกันใช้ \n เพราะควรอยู่ชิดกัน */
-  const dimTexts = [];
-  const item = t => txt(t, { size: 'sm', color: C.ink, weight: 'bold', margin: 'xl' });
-  for (const d of g.dims) {
-    dimTexts.push(item(`${d.label} : ${d.n} ชิ้น`));
-    if (devs) dimTexts.push(txt(devLines(d).join('\n'), { size: 'sm', color: C.mute, margin: 'xs' }));
-  }
-  if (g.oosRows.length && !g.dims.length)
-    dimTexts.push(txt('(ยังไม่ได้กรอก LSL/USL จึงไม่รู้ว่าหลุดมิติไหน)', { size: 'sm', color: C.mute, margin: 'xl' }));
-  if (g.app) dimTexts.push(item(`Appearance : ${g.app} ชิ้น`));
-
-  const out = [
-    txt(g.line ? `Line ${g.line}` : (g.model || g.sheet), { size: 'md', weight: 'bold', color: C.ink }),
-    txt(`Model ${g.modelText}`, { size: 'xs', color: C.mute, margin: 'xs' }),
-    txt(`ตรวจทั้งหมด ${g.total} ชิ้น`, { size: 'sm', color: C.ink, margin: 'md' }),
-    txt(`พบ NG ${g.rows.length} ชิ้น — upper ${g.up} ชิ้น · lower ${g.low} ชิ้น`,
-        { size: 'sm', color: C.ng, weight: 'bold', margin: 'sm' }),
-    txt('รายละเอียด NG', { size: 'xs', color: C.mute, margin: 'lg' }),
-    ...dimTexts,
-  ];
-  if (dates) out.push(txt(`พบวันที่ ${g.days.slice(0, 8).join(', ')}${g.days.length > 8 ? ' …' : ''}`, { size: 'xs', color: C.mute, margin: 'md' }));
-  return { type: 'box', layout: 'vertical', margin: 'xl', contents: out };
-}
-
-/* ---------- ประกอบการ์ด ----------
-   แยกเป็นหลายการ์ดส่งพร้อมกันใน request เดียว แทนที่จะยัดลงใบเดียวแล้วต้องตัดข้อมูลทิ้ง
-   LINE นับโควตาตามจำนวนคนที่ส่งถึง ไม่ได้นับตามจำนวนการ์ด → แยกแล้วไม่เสียโควตาเพิ่ม
-   และการ์ดจะวางซ้อนกันในแชท เลื่อนลงอ่านได้ ไม่ต้องปัดข้างเหมือน carousel */
-const MAX_CARDS = 2;       // การ์ด 1 = รายงาน NG · การ์ด 2 = สถานะการซ่อม
 const size = b => Buffer.byteLength(JSON.stringify(b), 'utf8');
-const fits = b => size(b) <= BUBBLE_MAX;
 
-const header = (title, sub) => ({
-  type: 'box', layout: 'vertical', backgroundColor: C.head, paddingAll: '16px', contents: [
-    txt(title, { color: '#FFFFFF', size: 'lg', weight: 'bold' }),
-    txt(sub, { color: '#94A3B8', size: 'sm', margin: 'xs' }),
-  ],
-});
-const card = (head, body) => ({
-  type: 'bubble', size: 'giga', header: head,
-  body: { type: 'box', layout: 'vertical', paddingAll: '16px', contents: body },
-});
-
-const stat = (label, value, color) => ({
-  type: 'box', layout: 'vertical', flex: 1, contents: [
-    txt(label, { size: 'xs', color: C.mute, align: 'center', wrap: false }),
-    txt(value, { size: 'xxl', weight: 'bold', color, align: 'center', wrap: false }),
+/* แถวตาราง: ชื่อไลน์ซ้าย ตัวเลขชิดขวา 3 ช่อง */
+const row = (name, a, b2, c, o = {}) => ({
+  type: 'box', layout: 'horizontal', margin: o.margin || 'md', contents: [
+    txt(name, { flex: 5, size: o.size || 'sm', color: o.nameColor || C.ink, weight: o.weight || 'regular' }),
+    txt(String(a), { flex: 2, size: o.size || 'sm', color: o.mute || C.mute, align: 'end', wrap: false }),
+    txt(String(b2), { flex: 2, size: o.size || 'sm', color: o.mute || C.mute, align: 'end', wrap: false }),
+    txt(String(c), { flex: 2, size: o.size || 'sm', color: o.ngColor || C.ng, align: 'end', weight: 'bold', wrap: false }),
   ],
 });
 
-/* เนื้อหาภาพรวมทั้งเดือน (ยังไม่ห่อเป็นการ์ด เพื่อให้รายละเอียดไหลต่อท้ายได้) */
-function overviewBody({ groups, total, ng }, Y, M, withDetails = false) {
-  if (!total) return [txt('เดือนนี้ยังไม่มีการบันทึกข้อมูลตรวจวัด', { size: 'sm', color: C.mute, align: 'center' })];
+function buildMessages(sum, Y, M) {
+  const { groups, total, ng, status = [] } = sum;
+  const header = {
+    type: 'box', layout: 'vertical', backgroundColor: C.head, paddingAll: '16px', contents: [
+      txt('📋 สรุปหัวเชื่อม (Electrode) NG', { color: '#FFFFFF', size: 'lg', weight: 'bold' }),
+      txt(`ประจำเดือน ${TH_MON[M - 1]} ${Y}`, { color: '#94A3B8', size: 'sm', margin: 'xs' }),
+    ],
+  };
 
-  const bad = groups.filter(g => g.rows.length).sort((a, b) => b.rows.length - a.rows.length);
-  const clean = groups.filter(g => !g.rows.length).sort((a, b) => a.label.localeCompare(b.label));
-
-  const body = [{ type: 'box', layout: 'horizontal', contents: [
-    stat('ตรวจทั้งหมด', `${total}`, C.ink),
-    stat('พบ NG', `${ng}`, ng ? C.ng : C.ok),
-    stat('คิดเป็น', `${((ng / total) * 100).toFixed(1)}%`, ng ? C.ng : C.ok),
-  ] }];
-
-  if (!bad.length) {
-    body.push(sep('xl'), txt('✅ เดือนนี้ไม่พบหัวเชื่อม NG เลย', { margin: 'xl', size: 'md', weight: 'bold', color: C.ok, align: 'center' }));
+  const body = [];
+  if (!total) {
+    body.push(txt('เดือนนี้ยังไม่มีการบันทึกข้อมูลตรวจวัด', { size: 'sm', color: C.mute, align: 'center' }));
   } else {
-    // รายการสรุปรายไลน์ซ้ำกับบล็อกรายละเอียดที่ตามมาในการ์ดเดียวกัน จึงใส่เฉพาะตอนไม่มีรายละเอียดตาม
-    if (!withDetails) {
-      body.push(sep('xl'), txt('NG อยู่ไลน์ไหนบ้าง', { size: 'xs', color: C.mute, margin: 'lg' }));
-      body.push(txt(bad.map(g => `${g.label} : ${g.rows.length} ชิ้น  (upper ${g.up} · lower ${g.low})`).join('\n'),
-        { size: 'sm', color: C.ink, margin: 'sm' }));
+    const ok = total - ng;
+    const stat = (label, value, color) => ({
+      type: 'box', layout: 'vertical', flex: 1, contents: [
+        txt(label, { size: 'xs', color: C.mute, align: 'center', wrap: false }),
+        txt(value, { size: 'xl', weight: 'bold', color, align: 'center', wrap: false }),
+      ],
+    });
+    body.push({ type: 'box', layout: 'horizontal', contents: [
+      stat('ตรวจทั้งหมด', `${total}`, C.ink),
+      stat('OK', `${ok}`, C.ok),
+      stat('NG', `${ng}`, ng ? C.ng : C.ok),
+    ] });
+    body.push(txt(`คิดเป็น NG ${((ng / total) * 100).toFixed(1)}%`, { size: 'xs', color: C.mute, align: 'center', margin: 'sm' }));
+
+    body.push(sep('xl'));
+    body.push(row('Line', 'ตรวจ', 'OK', 'NG', { margin: 'lg', size: 'xs', nameColor: C.mute, ngColor: C.mute }));
+    for (const g of [...groups].sort((a, b) => b.rows.length - a.rows.length)) {
+      const n = g.rows.length;
+      body.push(row(g.label, g.total, g.total - n, n, { ngColor: n ? C.ng : C.ok }));
+    }
+
+    if (status.length) {                                    // บรรทัดเดียว: จบแล้วเท่าไหร่ ค้างเท่าไหร่
+      const done = status.filter(x => /ซ่อมเสร็จ|ทิ้ง/.test(x.label)).reduce((a, x) => a + x.n, 0);
+      body.push(sep('xl'));
+      body.push(txt(`ซ่อม: จบแล้ว ${done} · ค้างอยู่ ${ng - done} ชิ้น`, { size: 'sm', color: C.ink, margin: 'lg' }));
     }
   }
 
-  if (clean.length) body.push(sep('xl'), txt(`✅ ไม่พบ NG: ${clean.map(g => g.label).join(', ')}`, { margin: 'md', size: 'xs', color: C.ok }));
-  return body;
-}
-const FOOT = txt('ส่งอัตโนมัติจาก Electrode Change Check Sheet', { size: 'xxs', color: C.mute, margin: 'xl' });
+  const footer = {
+    type: 'box', layout: 'vertical', paddingAll: '12px', contents: [{
+      type: 'button', style: 'primary', height: 'sm', color: C.head,
+      action: { type: 'uri', label: 'เปิดเว็บดูรายละเอียด', uri: SITE },
+    }],
+  };
 
-/* การ์ดที่ 2 — สถานะการซ่อมอย่างเดียว: ยอดรวมทั้งเดือน แล้วแยกตาม model */
-function statusCard({ groups, status }, Y, M) {
-  const body = [
-    txt('รวมทั้งเดือน', { size: 'xs', color: C.mute }),
-    txt(statusLines(status), { size: 'sm', color: C.ink, margin: 'sm' }),
-  ];
-  const withNG = groups.filter(g => g.status && g.status.length)
-    .sort((a, b) => b.rows.length - a.rows.length);
-  if (withNG.length) {
-    body.push(sep('xl'), txt('แยกตาม Model', { size: 'xs', color: C.mute, margin: 'lg' }));
-    for (const g of withNG) {
-      body.push(txt(g.modelText, { size: 'sm', weight: 'bold', color: C.ink, margin: 'lg' }));
-      body.push(txt(g.line ? `Line ${g.line}` : g.sheet, { size: 'xxs', color: C.mute, margin: 'xs' }));
-      body.push(txt(statusLines(g.status, 2), { size: 'sm', color: C.mute, margin: 'xs' }));
-    }
-  }
-  body.push(FOOT);
-  return card(header('🔧 สถานะการซ่อม', `ประจำเดือน ${TH_MON[M - 1]} ${Y}`), body);
-}
-
-/* ไหลบล็อกรายละเอียดต่อจากภาพรวมในการ์ดแรก พอเต็มค่อยขึ้นการ์ดใหม่
-   (การ์ดภาพรวมใช้พื้นที่แค่ ~30% การปล่อยว่างไว้แล้วไปตัดข้อมูลทิ้งไม่สมเหตุสมผล) */
-function layout(sum, bad, Y, M, opts) {
-  const headMain = header('📋 สรุปหัวเชื่อม (Electrode) NG', `ประจำเดือน ${TH_MON[sum.M - 1] || TH_MON[M - 1]} ${Y}`);
-  const headMore = n => header('รายละเอียด NG (ต่อ)', `${TH_MON[M - 1]} ${Y} · หน้า ${n}`);
-
-  const cards = [];
-  let head = headMain, body = overviewBody(sum, Y, M, bad.length > 0);
-
-  for (const g of bad) {
-    const blk = groupBlock(g, opts);
-    const trial = card(head, [...body, sep('xl'), blk, FOOT]);
-    if (body.length && !fits(trial)) {                 // การ์ดนี้เต็มแล้ว ปิดแล้วขึ้นใบใหม่
-      cards.push(card(head, [...body, FOOT]));
-      head = headMore(cards.length + 1); body = [blk];
-      if (!fits(card(head, [...body, FOOT]))) return null;   // บล็อกเดียวยังไม่พอ ต้องลดรายละเอียด
-    } else {
-      body = body.length ? [...body, sep('xl'), blk] : [blk];
-    }
-  }
-  cards.push(card(head, [...body, FOOT]));
-  if (sum.status && sum.status.length) cards.push(statusCard(sum, Y, M));   // การ์ดสถานะต่อท้ายเสมอ
-  return cards;
+  const bubble = { type: 'bubble', size: 'mega', header,
+    body: { type: 'box', layout: 'vertical', paddingAll: '16px', contents: body }, footer };
+  return [{ type: 'flex', altText: altText(sum, Y, M), contents: bubble }];
 }
 
 /* ข้อความสำรอง โชว์ในหน้ารายการแชทและบนอุปกรณ์ที่แสดง Flex ไม่ได้ */
-function altText({ groups, total, ng }, Y, M) {
+function altText({ total, ng }, Y, M) {
   if (!total) return `สรุปหัวเชื่อม NG ${TH_MON[M - 1]} ${Y} — เดือนนี้ยังไม่มีข้อมูล`;
-  const bad = groups.filter(g => g.rows.length).sort((a, b) => b.rows.length - a.rows.length);
-  const h = `สรุปหัวเชื่อม NG ${TH_MON[M - 1]} ${Y} — ตรวจ ${total} ชิ้น พบ NG ${ng} ชิ้น`;
-  if (!bad.length) return `${h} (ไม่พบ NG)`;
-  return `${h} · ${bad.map(g => `${g.label} ${g.rows.length}`).join(', ')}`.slice(0, 395);
-}
-
-function buildMessages(sum, Y, M) {
-  const bad = sum.groups.filter(g => g.rows.length).sort((a, b) => b.rows.length - a.rows.length);
-  const NOTE = ['', 'ℹ️ ข้อมูลยาว → ตัดบรรทัดวันที่ออกให้พอดีลิมิต Flex',
-                'ℹ️ ข้อมูลยาวมาก → ตัดค่าหลุดสเปกออกด้วย'];
-
-  for (let level = 0; level <= 2; level++) {
-    const bubbles = layout(sum, bad, Y, M, { dates: level < 1, devs: level < 2 });
-    if (bubbles && bubbles.length <= MAX_CARDS) {
-      if (NOTE[level]) console.log(NOTE[level]);
-      return bubbles.map((b, i) => ({ type: 'flex', altText: i ? `รายละเอียด NG ${TH_MON[M - 1]} ${Y}` : altText(sum, Y, M), contents: b }));
-    }
-  }
-
-  // ไลน์เยอะมากจริง ๆ → ลงรายละเอียดเท่าที่ใส่ได้ (ไลน์ที่ NG สูงสุดก่อน) ที่เหลือบอกให้ไปดูในเว็บ
-  const opts = { dates: false, devs: false };
-  for (let n = bad.length - 1; n >= 0; n--) {              // ตัดไลน์ที่ NG น้อยสุดออกทีละไลน์จนใส่ได้
-    const bubbles = layout(sum, bad.slice(0, n), Y, M, opts);
-    if (bubbles && bubbles.length <= MAX_CARDS) {
-      console.log(`ℹ️ ไลน์เยอะเกินใส่ได้หมด → ลงรายละเอียด ${n} จาก ${bad.length} ไลน์ (เรียงจาก NG สูงสุด)`);
-      bubbles[0].body.contents.splice(-1, 0,
-        txt(`* ลงรายละเอียด ${n} จาก ${bad.length} ไลน์ ที่เหลือดูในหน้าเว็บ`, { size: 'xxs', color: C.mute, margin: 'md' }));
-      return bubbles.map((b, i) => ({ type: 'flex', altText: i ? `รายละเอียด NG ${TH_MON[M - 1]} ${Y}` : altText(sum, Y, M), contents: b }));
-    }
-  }
+  return `สรุปหัวเชื่อม NG ${TH_MON[M - 1]} ${Y} — ตรวจ ${total} ชิ้น OK ${total - ng} NG ${ng} (${((ng / total) * 100).toFixed(1)}%)`.slice(0, 395);
 }
 
 /* ---------- ส่งเข้า LINE ---------- */
